@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Сапсан: Новогодний Экспресс с Мопсом</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; }
+  body { background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; overflow: hidden; }
+  #game-wrapper { position: relative; width: 100vw; max-width: 1200px; height: 100vh; max-height: 740px; background: #1e293b; border-radius: 14px; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.6); border: 2px solid #334155; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* HUD по краям */
+  .hud-top-left { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 8px; z-index: 10; pointer-events: none; }
+  .hud-top-right { position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 10; }
+  .badge { background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.35); padding: 6px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; backdrop-filter: blur(4px); }
+  .badge span.val { color: #38bdf8; }
+  .badge.warn { border-color: #ef4444; color: #fca5a5; animation: pulse 0.6s infinite alternate; }
+  @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.05); } }
+
+  .toast { position: absolute; top: 58px; left: 12px; background: #10b981; color: #fff; padding: 6px 14px; border-radius: 8px; font-weight: 800; font-size: 14px; opacity: 0; transition: opacity 0.3s, transform 0.3s; pointer-events: none; z-index: 15; }
+  .toast.show { opacity: 1; transform: translateY(4px); }
+
+  /* Нижняя панель управления */
+  .hud-bottom { position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-end; z-index: 10; pointer-events: none; }
+  .ctrl-group { display: flex; gap: 8px; pointer-events: auto; flex-wrap: wrap; }
+  button { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; transition: 0.15s; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+  button:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-brake { background: #dc2626; min-width: 110px; }
+  .btn-gas { background: #16a34a; min-width: 110px; }
+  .btn-drift { background: #9333ea; }
+  .btn-cream { background: #f59e0b; color: #0f172a; }
+  .btn-smoke { background: #475569; }
+  .btn-shop { background: #0ea5e9; animation: glow 1.2s infinite alternate; }
+  @keyframes glow { from { box-shadow: 0 0 8px #0ea5e9; } to { box-shadow: 0 0 20px #38bdf8; } }
+
+  /* Модальные окна */
+  .modal-bg { position: absolute; inset: 0; background: rgba(2, 6, 23, 0.78); display: none; align-items: center; justify-content: center; z-index: 30; padding: 24px; backdrop-filter: blur(5px); }
+  .modal-bg.active { display: flex; }
+  .modal { background: #1e293b; border: 2px solid #475569; border-radius: 16px; padding: 22px; width: 100%; max-width: 480px; max-height: 90%; overflow-y: auto; position: relative; box-shadow: 0 20px 40px rgba(0,0,0,0.7); }
+  .modal h2 { font-size: 20px; margin-bottom: 12px; color: #f8fafc; display: flex; justify-content: space-between; align-items: center; }
+  .close-x { background: #334155; padding: 4px 10px; font-size: 14px; border-radius: 8px; }
+  input { width: 100%; padding: 10px 12px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 14px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tab-btn { flex: 1; background: #334155; padding: 8px; font-size: 13px; }
+  .tab-btn.active { background: #2563eb; }
+  .item-card { background: #0f172a; border: 1px solid #334155; padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .item-info { font-size: 13px; }
+  .item-info strong { display: block; font-size: 15px; color: #f8fafc; }
+  .item-info span { color: #94a3b8; font-size: 12px; }
+  .code-box { background: #0f172a; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 12px; word-break: break-all; border: 1px dashed #38bdf8; margin: 10px 0; color: #38bdf8; }
+  .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .row-btns button { flex: 1; }
+</style>
+</head>
+<body>
+
+<div id="game-wrapper">
+  <canvas id="game"></canvas>
+
+  <!-- Верхний HUD -->
+  <div class="hud-top-left">
+    <div class="badge">⚡ <span class="val" id="ui-speed">0</span> / <span id="ui-maxspeed">300</span> км/ч</div>
+    <div class="badge">📏 <span class="val" id="ui-dist">0.00</span> км (Рекорд: <span id="ui-best">0.00</span>)</div>
+    <div class="badge">💰 <span class="val" id="ui-coins">500</span></div>
+    <div class="badge" id="badge-sun">☀️ Защита: <span class="val" id="ui-sun">60</span>с</div>
+    <div class="badge">🔥 Колёса: <span class="val" id="ui-heat">0%</span></div>
+    <div class="badge">🚬 <span id="ui-cig-brand">Kent</span>: <span class="val" id="ui-cig-count">20</span>/20</div>
+    <div class="badge">🏆 Дрифт: <span class="val" id="ui-drift">0</span></div>
+  </div>
+
+  <div class="hud-top-right">
+    <button id="btn-sound" style="background:#334155; padding:8px 12px;">🔊</button>
+    <button id="btn-pause" style="background:#475569; padding:8px 14px;">⏸ Пауза</button>
+  </div>
+
+  <div class="toast" id="toast">+450 монет!</div>
+
+  <!-- Нижний HUD -->
+  <div class="hud-bottom">
+    <div class="ctrl-group">
+      <button class="btn-cream" id="btn-cream">🧴 Крем (60с)</button>
+      <button class="btn-smoke" id="btn-smoke">🚬 Закурить</button>
+      <button class="btn-shop" id="btn-shop" style="display:none;">🏪 Магазин</button>
+    </div>
+    <div class="ctrl-group">
+      <button class="btn-drift" id="btn-drift">🌀 Дрифт</button>
+      <button class="btn-brake" id="btn-brake">🛑 Тормоз</button>
+      <button class="btn-gas" id="btn-gas">🚀 Газ</button>
+    </div>
+  </div>
+
+  <!-- Экран входа / создания профиля -->
+  <div class="modal-bg active" id="modal-auth">
+    <div class="modal">
+      <h2>🚄 Сапсан: Зимний Заезд</h2>
+      <p style="font-size:13px; color:#94a3b8; margin-bottom:12px;">Создай профиль или войди, чтобы сохранять монеты, двигатели и скины.</p>
+      <input type="text" id="auth-nick" placeholder="Введи ник">
+      <input type="password" id="auth-pass" placeholder="Введи пароль">
+      <div class="row-btns">
+        <button id="btn-register" style="background:#16a34a;">Создать профиль и сохранить</button>
+        <button id="btn-login">Войти</button>
+      </div>
+      <hr style="border-color:#334155; margin:14px 0;">
+      <p style="font-size:13px; color:#94a3b8; margin-bottom:6px;">Или вставь код сохранения после ожога:</p>
+      <input type="text" id="auth-code" placeholder="Вставь код сохранения...">
+      <button id="btn-load-code" style="width:100%; background:#0ea5e9;">Восстановить по коду</button>
+      <p id="auth-msg" style="margin-top:8px; font-size:13px; color:#facc15;"></p>
+    </div>
+  </div>
+
+  <!-- Меню Паузы -->
+  <div class="modal-bg" id="modal-pause">
+    <div class="modal">
+      <h2>⏸ Пауза <button class="close-x" id="close-pause">✕</button></h2>
+      <div class="tabs">
+        <button class="tab-btn active" data-ptab="main">Профиль</button>
+        <button class="tab-btn" data-ptab="promo">Промокоды</button>
+        <button class="tab-btn" data-ptab="skins">Скины</button>
+      </div>
+
+      <div id="ptab-main">
+        <p style="font-size:14px; margin-bottom:8px;">Игрок: <strong id="pause-nick" style="color:#38bdf8;">Гость</strong></p>
+        <p style="font-size:12px; color:#94a3b8;">Текущий код сохранения:</p>
+        <div class="code-box" id="pause-code">---</div>
+        <div class="row-btns">
+          <button id="btn-copy-pause-code" style="background:#334155;">📋 Копировать код</button>
+          <button id="btn-save-exit" style="background:#dc2626;">💾 Сохранить и выйти</button>
+        </div>
+      </div>
+
+      <div id="ptab-promo" style="display:none;">
+        <p style="font-size:13px; color:#94a3b8; margin-bottom:8px;">Введи секретный промокод:</p>
+        <input type="text" id="promo-input" placeholder="Например: new year 2027">
+        <button id="btn-activate-promo" style="width:100%; background:#16a34a;">Активировать промокод</button>
+        <p id="promo-msg" style="margin-top:8px; font-size:13px; color:#4ade80;"></p>
+      </div>
+
+      <div id="ptab-skins" style="display:none;">
+        <div class="item-card">
+          <div class="item-info"><strong>🚄 Стандартный Сапсан</strong><span>Классический скоростной экспресс</span></div>
+          <button id="skin-default">Выбрать</button>
+        </div>
+        <div class="item-card">
+          <div class="item-info"><strong>⛄ Новогодний Снеговик</strong><span id="skin-snowman-desc">Закрыт (промокод: new year 2027)</span></div>
+          <button id="skin-snowman" disabled>Закрыто</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Магазин на станции -->
+  <div class="modal-bg" id="modal-shop">
+    <div class="modal">
+      <h2>🏪 Станционный Магазин <button class="close-x" id="close-shop">✕</button></h2>
+      <div class="tabs">
+        <button class="tab-btn active" data-stab="items">Товары и Сигареты</button>
+        <button class="tab-btn" data-stab="engines">Двигатели</button>
+      </div>
+
+      <div id="stab-items">
+        <div class="item-card">
+          <div class="item-info"><strong>⛱️ Пляжный зонт</strong><span>Защита от солнца на 75 сек</span></div>
+          <button id="buy-umbrella">1500 💰</button>
+        </div>
